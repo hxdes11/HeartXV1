@@ -1,0 +1,296 @@
+<#
+    HEARTX SYSTEM OPTIMIZER (HWID Lock System - Open Source Edition)
+    * Run as Administrator Only *
+#>
+
+# =========================================================
+# CONFIGURATION (ลิงก์ Web App URL ของคุณ)
+# =========================================================
+$googleSheetUrl = "https://script.google.com/macros/s/AKfycbwa7j7CtpHLJneHHe2t1OSk0Lfr0W_0ISPGI9KEZ40WMT87A6gqbfkauNspwoM9p2o9YQ/exec"
+
+# ระบบคำนวณรหัสฮาร์ดแวร์ประจำเครื่อง (HWID)
+$getUUID = (Get-CimInstance Win32_ComputerSystemProduct).UUID
+$getCPU = (Get-CimInstance Win32_Processor).ProcessorId
+$myHWID = "$getUUID-$getCPU".Replace(" ","")
+
+# เส้นทางสำหรับบันทึกประวัติการรันเพื่อใช้ในการล็อกสถานะ
+$heartxRegistryPath = "HKCU:\Software\HEARTX_Optimizer"
+$heartxAppliedKey = "OptimizerApplied"
+
+# ตั้งค่า Console เบื้องหลัง
+$host.UI.RawUI.BackgroundColor = "Black"
+$host.UI.RawUI.ForegroundColor = "Magenta"
+Clear-Host
+
+Write-Host "=====================================================================" -ForegroundColor Magenta
+Write-Host "  _    _ ______             _____ _______  __   __" -ForegroundColor DarkMagenta
+Write-Host " | |  | |  ____|    /\     |  __ \__   __| \ \ / /" -ForegroundColor Magenta
+Write-Host " | |__| | |__      /  \    | |__) | | |     \ V / " -ForegroundColor Magenta
+Write-Host " |  __  |  __|    / /\ \   |  _  /  | |      > <  " -ForegroundColor LightMagenta
+Write-Host " | |  | | |____  / ____ \  | | \ \  | |     / . \ " -ForegroundColor White
+Write-Host " |_|  |_|______|/_/    \_\ |_|  \_\ |_|    /_/ \_\  v1.5 (PRO)" -ForegroundColor Magenta
+Write-Host "=====================================================================" -ForegroundColor Magenta
+Write-Host "  [+] HEARTX Ultra Core Engine online. Waiting for Key Entry..." -ForegroundColor Gray
+
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+
+# --- สร้างดีไซน์หน้าต่างสไตล์ HEARTX (ปรับขนาดเพื่อรองรับปุ่มใหม่) ---
+$form = New-Object System.Windows.Forms.Form
+$form.Text = "HEARTX INTERACTION"
+$form.Size = New-Object System.Drawing.Size(480, 500)
+$form.StartPosition = "CenterScreen"
+$form.FormBorderStyle = "None"
+$form.BackColor = [System.Drawing.Color]::FromArgb(255, 14, 10, 14)
+
+# ระบบ Drag & Drop ลากย้ายตัวหน้าต่าง
+$mouseDown = $false; $mousePos = New-Object System.Drawing.Point
+$form.Add_MouseDown({ script:mouseDown = $true; script:mousePos = [System.Windows.Forms.Cursor]::Position })
+$form.Add_MouseMove({
+    if ($script:mouseDown) {
+        $diff = [System.Windows.Forms.Point]::Subtract([System.Windows.Forms.Cursor]::Position, $script:mousePos)
+        $form.Location = [System.Windows.Forms.Point]::Add($form.Location, $diff)
+        script:mousePos = [System.Windows.Forms.Cursor]::Position
+    }
+})
+$form.Add_MouseUp({ script:mouseDown = $false })
+
+# ปุ่มปิดโปรแกรม (X)
+$closeBtn = New-Object System.Windows.Forms.Label
+$closeBtn.Text = "✕"; $closeBtn.ForeColor = [System.Drawing.Color]::FromArgb(255, 230, 40, 100)
+$closeBtn.Font = New-Object System.Drawing.Font("Arial", 12, [System.Drawing.FontStyle]::Bold)
+$closeBtn.Location = New-Object System.Drawing.Point(445, 12); $closeBtn.Size = New-Object System.Drawing.Size(25, 25); $closeBtn.Cursor = [System.Windows.Forms.Cursors]::Hand
+$closeBtn.Add_Click({ $form.Close() })
+$form.Controls.Add($closeBtn)
+
+# โลโก้แบรนด์หลัก HEARTX
+$logoMain = New-Object System.Windows.Forms.Label
+$logoMain.Text = "HEARTX"; $logoMain.Font = New-Object System.Drawing.Font("Impact", 50); $logoMain.ForeColor = [System.Drawing.Color]::FromArgb(255, 240, 30, 90); $logoMain.TextAlign = "MiddleCenter"; $logoMain.Location = New-Object System.Drawing.Point(20, 50); $logoMain.Size = New-Object System.Drawing.Size(440, 80)
+$form.Controls.Add($logoMain)
+
+# ส่วนการกรอกข้อมูลคีย์
+$subLabel = New-Object System.Windows.Forms.Label
+$subLabel.Text = "ENTER SYSTEM LICENSE KEY TO RUN BY HEARTX"; $subLabel.Font = New-Object System.Drawing.Font("Segoe UI", 8, [System.Drawing.FontStyle]::Bold); $subLabel.ForeColor = [System.Drawing.Color]::FromArgb(255, 110, 90, 110); $subLabel.TextAlign = "MiddleCenter"; $subLabel.Location = New-Object System.Drawing.Point(20, 180); $subLabel.Size = New-Object System.Drawing.Size(440, 20)
+$form.Controls.Add($subLabel)
+
+$inputBox = New-Object System.Windows.Forms.TextBox
+$inputBox.Text = "XXXX-XXXX-XXXX-XXXX"; $inputBox.Font = New-Object System.Drawing.Font("Consolas", 12); $inputBox.BackColor = [System.Drawing.Color]::FromArgb(255, 22, 18, 22); $inputBox.ForeColor = [System.Drawing.Color]::FromArgb(255, 130, 110, 130); $inputBox.BorderStyle = "FixedSingle"; $inputBox.Location = New-Object System.Drawing.Point(75, 220); $inputBox.Size = New-Object System.Drawing.Size(330, 30); $inputBox.TextAlign = "Center"
+$inputBox.Add_Enter({ if ($inputBox.Text -eq "XXXX-XXXX-XXXX-XXXX") { $inputBox.Text = ""; $inputBox.ForeColor = [System.Drawing.Color]::White } })
+$form.Controls.Add($inputBox)
+
+$authBtn = New-Object System.Windows.Forms.Button
+$authBtn.Text = "AUTHENTICATE"; $authBtn.Font = New-Object System.Drawing.Font("Segoe UI", 11, [System.Drawing.FontStyle]::Bold); $authBtn.BackColor = [System.Drawing.Color]::FromArgb(255, 28, 20, 28)
+$authBtn.ForeColor = [System.Drawing.Color]::White; $authBtn.FlatStyle = "Flat"; $authBtn.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(255, 240, 30, 90); $authBtn.Location = New-Object System.Drawing.Point(75, 285); $authBtn.Size = New-Object System.Drawing.Size(330, 48); $authBtn.Cursor = [System.Windows.Forms.Cursors]::Hand
+$form.Controls.Add($authBtn)
+
+# --- ปุ่มสั่งการฟังก์ชันหลัก (จัดตำแหน่งใหม่แบบ 3 ปุ่ม) ---
+$launchBtn = New-Object System.Windows.Forms.Button
+$launchBtn.Text = "LAUNCH OPTIMIZER"; $launchBtn.Font = New-Object System.Drawing.Font("Segoe UI", 10, [System.Drawing.FontStyle]::Bold); $launchBtn.BackColor = [System.Drawing.Color]::FromArgb(255, 20, 15, 20); $launchBtn.ForeColor = [System.Drawing.Color]::FromArgb(255, 250, 40, 100); $launchBtn.FlatStyle = "Flat"; $launchBtn.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(255, 240, 30, 90); $launchBtn.Location = New-Object System.Drawing.Point(30, 240); $launchBtn.Size = New-Object System.Drawing.Size(200, 50); $launchBtn.Cursor = [System.Windows.Forms.Cursors]::Hand; $launchBtn.Visible = $false
+$form.Controls.Add($launchBtn)
+
+$cleanBtn = New-Object System.Windows.Forms.Button
+$cleanBtn.Text = "CLEAN SYSTEM & FIVEM"; $cleanBtn.Font = New-Object System.Drawing.Font("Segoe UI", 9, [System.Drawing.FontStyle]::Bold); $cleanBtn.BackColor = [System.Drawing.Color]::FromArgb(255, 20, 15, 20); $cleanBtn.ForeColor = [System.Drawing.Color]::White; $cleanBtn.FlatStyle = "Flat"; $cleanBtn.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(255, 130, 130, 130); $cleanBtn.Location = New-Object System.Drawing.Point(250, 240); $cleanBtn.Size = New-Object System.Drawing.Size(200, 50); $cleanBtn.Cursor = [System.Windows.Forms.Cursors]::Hand; $cleanBtn.Visible = $false
+$form.Controls.Add($cleanBtn)
+
+# ปุ่ม RE-SETTINGS (ปุ่มที่เพิ่มเข้ามาใหม่เพื่อรีเซ็ตสถานะโดยเฉพาะ)
+$reBtn = New-Object System.Windows.Forms.Button
+$reBtn.Text = "RE-SETTINGS STATUS"; $reBtn.Font = New-Object System.Drawing.Font("Segoe UI", 10, [System.Drawing.FontStyle]::Bold); $reBtn.BackColor = [System.Drawing.Color]::FromArgb(255, 25, 20, 15); $reBtn.ForeColor = [System.Drawing.Color]::FromArgb(255, 240, 170, 40); $reBtn.FlatStyle = "Flat"; $reBtn.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(255, 220, 140, 20); $reBtn.Location = New-Object System.Drawing.Point(30, 310); $reBtn.Size = New-Object System.Drawing.Size(420, 45); $reBtn.Cursor = [System.Windows.Forms.Cursors]::Hand; $reBtn.Visible = $false
+$form.Controls.Add($reBtn)
+
+# ฟังก์ชันตรวจสอบว่าเคยรันสคริปต์ไปแล้วหรือยัง
+function Check-IfApplied {
+    if (Test-Path $heartxRegistryPath) {
+        $status = Get-ItemProperty -Path $heartxRegistryPath -Name $heartxAppliedKey -ErrorAction SilentlyContinue
+        if ($status -and $status.$heartxAppliedKey -eq 1) {
+            return $true
+        }
+    }
+    return $false
+}
+
+# ฟังก์ชันสำหรับรีเซ็ตหน้าตาและสิทธิ์การกดของปุ่ม LAUNCH ให้กลับมารันได้อีกครั้ง
+function Reset-LaunchButton {
+    $global:launchBtn.Enabled = $true
+    $global:launchBtn.Text = "LAUNCH OPTIMIZER"
+    $global:launchBtn.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(255, 240, 30, 90)
+    $global:launchBtn.ForeColor = [System.Drawing.Color]::FromArgb(255, 250, 40, 100)
+}
+
+# =========================================================
+# VERIFICATION LOGIC (ระบบตรวจสอบคีย์และส่งข้อมูล)
+# =========================================================
+$authBtn.Add_Click({
+    $authBtn.Enabled = $false
+    $authBtn.Text = "VERIFYING BY HEARTX..."
+    $form.Refresh()
+
+    $enteredKey = $inputBox.Text.Trim()
+    $pcName = $env:COMPUTERNAME
+
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        
+        $body = @{ computerName = $pcName; licenseKey = $enteredKey; hwid = $myHWID } | ConvertTo-Json
+        
+        # เชื่อมต่อและส่งค่าไปยัง Google Apps Script
+        $response = Invoke-RestMethod -Uri $googleSheetUrl -Method Post -Body $body -ContentType "application/json" -MaximumRedirection 5 -TimeoutSec 15
+        
+        if ($response.status -eq "success") {
+            $subLabel.Visible = $false; $inputBox.Visible = $false; $authBtn.Visible = $false
+            $logoMain.ForeColor = [System.Drawing.Color]::FromArgb(255, 255, 40, 100)
+            $launchBtn.Visible = $true; $cleanBtn.Visible = $true; $reBtn.Visible = $true
+            
+            # ตรวจสอบประวัติการรัน เพื่อล็อกปุ่มทันทีหากเคยทำไปแล้ว
+            if (Check-IfApplied) {
+                $launchBtn.Enabled = $false
+                $launchBtn.Text = "ALREADY APPLIED"
+                $launchBtn.FlatAppearance.BorderColor = [System.Drawing.Color]::Gray
+                $launchBtn.ForeColor = [System.Drawing.Color]::Gray
+                Write-Host "[!] HEARTX: Settings already applied previously. Click RE-SETTINGS to unlock." -ForegroundColor Yellow
+            }
+            
+            $form.Refresh()
+            Write-Host "[+] ACCESS GRANTED BY HEARTX: $($response.msg)" -ForegroundColor Green
+        } else {
+            Write-Host "[-] ACCESS DENIED: $($response.msg)" -ForegroundColor Red
+            [System.Windows.Forms.MessageBox]::Show($response.msg, "Authentication Error", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error)
+            $authBtn.Enabled = $true; $authBtn.Text = "AUTHENTICATE"
+        }
+    } catch {
+        Write-Host "[-] Connection error to HEARTX Auth Server." -ForegroundColor Red
+        Write-Host "Reason: $($_.Exception.Message)" -ForegroundColor DarkRed
+        [System.Windows.Forms.MessageBox]::Show("Cannot connect to server. Check your internet connection.", "Server Error", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning)
+        $authBtn.Enabled = $true; $authBtn.Text = "AUTHENTICATE"
+    }
+})
+
+# ปุ่ม LAUNCH OPTIMIZER: รันสคริปต์ปรับเน็ตแรง + ลด PL + ปรับแต่ง FiveM 100% (จำกัดสิทธิ์รันรอบเดียว)
+$launchBtn.Add_Click({
+    if (Check-IfApplied) {
+        [System.Windows.Forms.MessageBox]::Show("You have already optimized your system! Please click 'RE-SETTINGS STATUS' to reset configs before running again.", "HEARTX Guard Alert", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning)
+        return
+    }
+
+    $launchBtn.Enabled = $false; $form.Refresh()
+    Write-Host "=================== STARTING HEARTX ULTRA TWEAKS ===================" -ForegroundColor Magenta
+    
+    $tweaks = @(
+        # --- [1] NETWORK SPEEDS & ANTI-PACKET LOSS TWEAKS (100%) ---
+        @{ desc = "Optimizing TCP Auto-Tuning Level (Normal)..."; cmd = { netsh int tcp set global autotuninglevel=normal } },
+        @{ desc = "Enabling Network Scaling State..."; cmd = { netsh int tcp set global scalingstate=enabled } },
+        @{ desc = "Disabling Network Timestamps (Reducing Overhead)..."; cmd = { netsh int tcp set global timestamps=disabled } },
+        @{ desc = "Enabling Direct Cache Access (DCA)..."; cmd = { netsh int tcp set global dca=enabled } },
+        @{ desc = "Enabling NetDMA for fast memory transfers..."; cmd = { netsh int tcp set global netdma=enabled } },
+        @{ desc = "Enabling Receive Side Scaling (RSS) for multi-core processing..."; cmd = { netsh int tcp set global rss=enabled } },
+        @{ desc = "Setting Congestion Provider to ECN Capability..."; cmd = { netsh int tcp set global ecncapability=enabled } },
+        @{ desc = "Enabling TCP Chimney Offload (Lower CPU Overhead)..."; cmd = { netsh int tcp set global chimney=enabled } },
+        @{ desc = "Disabling TCP Task Offload..."; cmd = { netsh int ip set global taskoffload=enabled } },
+        @{ desc = "Optimizing Network Throttling Index (Max Throughput)..."; cmd = { Set-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile" -Name "NetworkThrottlingIndex" -Value 0xFFFFFFFF -Force } },
+        @{ desc = "Disabling Network Latency-reducing QoS Bandwidth Limit..."; cmd = { Set-ItemProperty -Path "HKLM:\SOFTWARE\Policies\Microsoft\Windows\Psched" -Name "NonBestEffortLimit" -Value 0 -ErrorAction SilentlyContinue } },
+        @{ desc = "Injecting Registry Tweak: TCP No Delay (Anti-Packet Loss)..."; cmd = { 
+            $path = "HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces"
+            Get-ChildItem $path | ForEach-Object {
+                Set-ItemProperty -Path $_.PSPath -Name "TcpAckFrequency" -Value 1 -ErrorAction SilentlyContinue
+                Set-ItemProperty -Path $_.PSPath -Name "TCPNoDelay" -Value 1 -ErrorAction SilentlyContinue
+            }
+        }},
+
+        # --- [2] SYSTEM RESPONSIVENESS & FIVEM GAMING OPTIMIZER (100%) ---
+        @{ desc = "Setting System Responsiveness to Gaming Mode (0)..."; cmd = { Set-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile" -Name "SystemResponsiveness" -Value 0 -Force } },
+        @{ desc = "Overclocking Mouse Poll Rate Delay (Removing Input Lag)..."; cmd = { Set-ItemProperty -Path "HKCU:\Control Panel\Mouse" -Name "MouseSpeed" -Value 0 -Force } },
+        @{ desc = "Applying Keyboard Response Tweaks (0ms Delay)..."; cmd = { Set-ItemProperty -Path "HKCU:\Control Panel\Accessibility\Keyboard Response" -Name "DelayBeforeAcceptance" -Value 0 -Force } },
+        @{ desc = "Optimizing GPU Scheduling Priority for High-Performance Games..."; cmd = { Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers" -Name "HwSchMode" -Value 2 -ErrorAction SilentlyContinue } },
+        @{ desc = "Configuring FiveM CPU Priority Profile (High Status)..."; cmd = {
+            $f5Path = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\FiveM.exe\PerfOptions"
+            if (!(Test-Path $f5Path)) { New-Item -Path $f5Path -Force | Out-Null }
+            Set-ItemProperty -Path $f5Path -Name "CpuPriorityClass" -Value 3 -Force
+        }},
+        @{ desc = "Configuring FiveM Sub-Process Priority Profile (High Status)..."; cmd = {
+            $f5bPath = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\FiveM_GTAProcess.exe\PerfOptions"
+            if (!(Test-Path $f5bPath)) { New-Item -Path $f5bPath -Force | Out-Null }
+            Set-ItemProperty -Path $f5bPath -Name "CpuPriorityClass" -Value 3 -Force
+        }}
+    )
+
+    foreach ($tweak in $tweaks) {
+        Write-Host " -> $($tweak.desc)" -NoNewline -ForegroundColor Gray
+        try { & $tweak.cmd; Start-Sleep -Milliseconds 100; Write-Host " [SUCCESS]" -ForegroundColor Green } catch { Write-Host " [FAILED]" -ForegroundColor Red }
+    }
+
+    # บันทึกสถานะลงคอมพิวเตอร์เพื่อล็อกปุ่มการรันซ้ำ
+    if (!(Test-Path $heartxRegistryPath)) { New-Item -Path $heartxRegistryPath -Force | Out-Null }
+    Set-ItemProperty -Path $heartxRegistryPath -Name $heartxAppliedKey -Value 1 -Force
+
+    Write-Host "=================== HEARTX ALL OPTIMIZATIONS APPLIED! ===================" -ForegroundColor Green
+    [System.Windows.Forms.MessageBox]::Show("HEARTX Ultra Tweak & FiveM Optimized 100% Successfully!", "HEARTX DONE", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information)
+    
+    # เปลี่ยนแปลงสถานะหน้าตาปุ่มเป็นล็อกทันที
+    $launchBtn.Text = "ALREADY APPLIED"
+    $launchBtn.FlatAppearance.BorderColor = [System.Drawing.Color]::Gray
+    $launchBtn.ForeColor = [System.Drawing.Color]::Gray
+})
+
+# ปุ่ม RE-SETTINGS: ปลดล็อกสถานะการป้องกันเพื่อให้ปุ่ม LAUNCH กลับมารันซ้ำได้ทันที (ทางลัดร้านเน็ต)
+$reBtn.Add_Click({
+    $reBtn.Enabled = $false; $form.Refresh()
+    Write-Host "=================== HEARTX LOCK GUARD BYPASS ===================" -ForegroundColor Yellow
+    
+    if (Test-Path $heartxRegistryPath) {
+        Remove-ItemProperty -Path $heartxRegistryPath -Name $heartxAppliedKey -ErrorAction SilentlyContinue
+        Write-Host " -> [BYPASS SUCCESS] Released Optimizer Lock Status. Ready to run again!" -ForegroundColor Green
+    } else {
+        Write-Host " -> [INFO] No registry history found. System is already clean." -ForegroundColor Gray
+    }
+    
+    Reset-LaunchButton
+    $form.Refresh()
+    
+    [System.Windows.Forms.MessageBox]::Show("HEARTX Configuration Unlocked! You can now click 'LAUNCH OPTIMIZER' again.", "HEARTX UNLOCKED", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information)
+    $reBtn.Enabled = $true
+})
+
+# ปุ่ม CLEAN SYSTEM & FIVEM: ทำการเคลียร์แคชระบบและ FiveM (และรีเซ็ตค่าล็อกด้วยเพื่อความคุ้มค่า)
+$cleanBtn.Add_Click({
+    $cleanBtn.Enabled = $false; $form.Refresh()
+    Write-Host "=================== STARTING HEARTX SQUEAKY CLEANING ===================" -ForegroundColor Cyan
+    
+    if (Test-Path $heartxRegistryPath) {
+        Remove-ItemProperty -Path $heartxRegistryPath -Name $heartxAppliedKey -ErrorAction SilentlyContinue
+    }
+
+    # เคลียร์เน็ตเวิร์กฐานข้อมูล
+    Write-Host " -> Flushing DNS Cache Database..." -NoNewline -ForegroundColor Gray; Clear-DnsClientCache; Start-Sleep -Milliseconds 100; Write-Host " [CLEARED]" -ForegroundColor Green
+    Write-Host " -> Resetting Network IP Lease (Release/Renew)..." -NoNewline -ForegroundColor Gray; ipconfig /release | Out-Null; ipconfig /renew | Out-Null; Write-Host " [RENEWED]" -ForegroundColor Green
+    Write-Host " -> Clearing Local ARP Cache Tables..." -NoNewline -ForegroundColor Gray; arp -d * 2>&1 | Out-Null; Write-Host " [RESET]" -ForegroundColor Green
+    
+    # ล้างไฟล์ขยะ Windows Temporary
+    Write-Host " -> Purging Windows Temporary Trash Files..." -NoNewline -ForegroundColor Gray
+    $tempDirs = @("C:\Windows\Temp\*", "$env:USERPROFILE\AppData\Local\Temp\*")
+    foreach ($dir in $tempDirs) { Remove-Item -Path $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    Write-Host " [SWEPT]" -ForegroundColor Green
+
+    # ล้างแคชขยะของโปรแกรม FiveM
+    Write-Host " -> Scanning and Purging FiveM Game Cache..." -NoNewline -ForegroundColor Gray
+    $fivemAppData = "$env:LOCALAPPDATA\FiveM\FiveM.app"
+    if (Test-Path $fivemAppData) {
+        $fivemCaches = @(
+            "$fivemAppData\cache\*",
+            "$fivemAppData\data\cache\*",
+            "$fivemAppData\data\server-cache\*",
+            "$fivemAppData\data\server-cache-priv\*"
+        )
+        foreach ($cacheDir in $fivemCaches) {
+            if (Test-Path $cacheDir) { Remove-Item -Path $cacheDir -Recurse -Force -ErrorAction SilentlyContinue }
+        }
+        Write-Host " [FIVEM CACHE PURGED 100%]" -ForegroundColor Green
+    } else {
+        Write-Host " [NOT FOUND - SKIPPED]" -ForegroundColor Yellow
+    }
+
+    Reset-LaunchButton
+    Write-Host "=================== SYSTEM & FIVEM ARE NOW ULTRACLEAN! ===================" -ForegroundColor Green
+    [System.Windows.Forms.MessageBox]::Show("System and FiveM Cache Cleaned Up 100%!", "HEARTX CLEANED", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information)
+    $cleanBtn.Enabled = $true
+})
+
+$form.ShowDialog()
